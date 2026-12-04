@@ -2,49 +2,49 @@
  * The cache headers of a page rendered at the edge.
  */
 
-import { CacheTagOverflowError, PREVIEW_COOKIE, cdnCacheTagHeaders, readCookie, type CdnName } from '@exponentialcms/client';
+import { applyCacheTags, makePrivate, type CdnName } from '@exponentialcms/client';
+import { isPrivateRequest } from './cache.js';
 
 export interface CdnTagOptions {
-  /** The visitor's request: with the preview cookie, the response is private and gets no tags. */
+  /**
+   * The visitor's request: with the preview cookie, an Authorization header or a session cookie, the response is made
+   * private and gets no tags.
+   */
   request?: Request;
   /** The preview cookie (default exp_preview). */
   previewCookie?: string;
-  /** Put in front of every tag (several sites in one zone). */
+  /** Names of session cookies that mean "signed in" (default: names starting with eZSESSID). */
+  sessionCookie?: RegExp;
+  /** Put in front of every tag (several sites in one zone): the same prefix as the purge function's. */
   prefix?: string;
-  /** Seconds a page may be cached when its tags do not fit into one header (default 60). */
-  fallbackMaxAge?: number;
+  /**
+   * Cache-Control when the tags do not fit into one header (default no-store: nothing caches a page a purge cannot
+   * reach). Give e.g. 'public, max-age=60' only if a minute of stale content is acceptable.
+   */
+  overflowCacheControl?: string;
 }
 
 /**
  * A copy of the response with the purge tags of the page in the header of your CDN (Cache-Tag, Surrogate-Key,
- * Netlify-Cache-Tag, Edge-Cache-Tag), joined with tags it carries already. With the preview cookie on `request`, the
- * copy gets `Cache-Control: private, no-store` and no tag header; a private or no-store response is returned as it
- * is; tags that do not fit into one header give no tag header and `Cache-Control: public, max-age=60`.
+ * Netlify-Cache-Tag, Edge-Cache-Tag), joined with tags it carries already (applyCacheTags of the client). A private
+ * request (preview cookie, Authorization, session cookie) makes the copy private: private, no-store, no tag or CDN
+ * cache header, Vary: Cookie. A private response, one that sets a cookie and a non-2xx response get no tags; tags
+ * that do not fit into one header give no-store (or `overflowCacheControl`).
  *
  *   return withCdnTags(new Response(html, { headers: { 'Content-Type': 'text/html' } }), result.cacheTags, 'cloudflare', { request });
  */
 export function withCdnTags(response: Response, tags: Iterable<string>, cdn: CdnName = 'cloudflare', options: CdnTagOptions = {}): Response {
-  const name = Object.keys(cdnCacheTagHeaders(['ez-all'], cdn))[0] ?? 'Cache-Tag';
   const copy = new Response(response.body, response);
-  const preview = readCookie(options.request?.headers.get('Cookie'), options.previewCookie ?? PREVIEW_COOKIE) !== undefined;
-  if (preview) {
-    copy.headers.set('Cache-Control', 'private, no-store');
-    copy.headers.delete(name);
+  const privateOptions: { sessionCookie?: RegExp; previewCookie?: string } = {};
+  if (options.sessionCookie !== undefined) privateOptions.sessionCookie = options.sessionCookie;
+  if (options.previewCookie !== undefined) privateOptions.previewCookie = options.previewCookie;
+  if (isPrivateRequest(options.request, privateOptions)) {
+    makePrivate(copy.headers);
     return copy;
   }
-  if (/\b(private|no-store)\b/i.test(response.headers.get('Cache-Control') ?? '')) {
-    return copy;
-  }
-  const before = (response.headers.get(name) ?? '').split(/[\s,]+/).filter(Boolean);
-  try {
-    const added = Object.values(cdnCacheTagHeaders(tags, cdn, options.prefix ?? ''))[0]?.split(/[\s,]+/) ?? [];
-    for (const [header, value] of Object.entries(cdnCacheTagHeaders([...before, ...added], cdn))) {
-      copy.headers.set(header, value);
-    }
-  } catch (error) {
-    if (!(error instanceof CacheTagOverflowError)) throw error;
-    copy.headers.delete(name);
-    copy.headers.set('Cache-Control', `public, max-age=${Math.max(0, Math.floor(options.fallbackMaxAge ?? 60))}`);
-  }
+  const applyOptions: { cdn: CdnName; status: number; prefix?: string; overflowCacheControl?: string } = { cdn, status: response.status };
+  if (options.prefix !== undefined) applyOptions.prefix = options.prefix;
+  if (options.overflowCacheControl !== undefined) applyOptions.overflowCacheControl = options.overflowCacheControl;
+  applyCacheTags(copy.headers, tags, applyOptions);
   return copy;
 }

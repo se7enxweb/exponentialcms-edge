@@ -54,16 +54,21 @@ export function createEdgeHandler(options: EdgeHandlerOptions): (request: Reques
     const exitOptions: { cookieName?: string } = {};
     if (rest.cookieName !== undefined) exitOptions.cookieName = rest.cookieName;
     const exit = createPreviewExitHandler(rest.path !== undefined ? { ...exitOptions, path: rest.path } : exitOptions);
-    add(`GET ${route ?? '/api/preview'}`, open);
-    add(`GET ${exitRoute ?? '/api/preview/exit'}`, exit);
+    for (const method of ['GET', 'HEAD']) {
+      add(`${method} ${route ?? '/api/preview'}`, open);
+      add(`${method} ${exitRoute ?? '/api/preview/exit'}`, exit);
+    }
   }
   for (const [key, handler] of Object.entries(options.routes ?? {})) add(key, handler);
   const fallback = options.fallback ?? (() => new Response('not found', { status: 404 }));
   return async (request, context) => {
     const path = new URL(request.url).pathname;
     const handler = exact.get(`${request.method} ${path}`) ?? exact.get(`* ${path}`);
-    if (!handler && [...exact.keys()].some((k) => k.endsWith(` ${path}`))) {
-      return new Response('method not allowed', { status: 405 });
+    if (!handler) {
+      const allowed = [...exact.keys()].filter((k) => k.endsWith(` ${path}`)).map((k) => k.slice(0, k.indexOf(' ')));
+      if (allowed.length > 0) {
+        return new Response('method not allowed', { status: 405, headers: { Allow: allowed.join(', '), 'Cache-Control': 'no-store' } });
+      }
     }
     return (handler ?? fallback)(request, context);
   };

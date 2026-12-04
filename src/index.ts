@@ -10,7 +10,7 @@
  *   createEdgeHandler()         a small router for the routes above
  */
 
-export { DEFAULT_BODY_LIMIT, exponentialWebhookFetch, readBodyLimited } from './webhook.js';
+export { DEFAULT_BODY_LIMIT, exponentialWebhookFetch } from './webhook.js';
 export type { WebhookFetchOptions } from './webhook.js';
 export { cachedQuery, isPrivateRequest, queryCacheKey } from './cache.js';
 export type { CacheLike, CachedQueryOptions, CachedQueryResult } from './cache.js';

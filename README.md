@@ -16,7 +16,7 @@ npm install @exponentialcms/client @exponentialcms/edge
 
 ```ts
 import { createClient } from '@exponentialcms/client';
-import { cachedQuery, cloudflarePurgeTags, createEdgeHandler, withCdnTags } from '@exponentialcms/edge';
+import { cachedQuery, cloudflarePurgeTags, createEdgeHandler } from '@exponentialcms/edge';
 
 const PAGE = 'query ($alias: String!) { node(urlAlias: $alias) { name } }';
 
@@ -27,21 +27,31 @@ export default {
       client,
       webhook: {
         secret: env.EXPONENTIAL_WEBHOOK_SECRET,
-        invalidate: cloudflarePurgeTags({ zoneId: env.CF_ZONE_ID, apiToken: env.CF_API_TOKEN }),
+        invalidate: cloudflarePurgeTags({ zoneId: env.CF_ZONE_ID, apiToken: env.CF_API_TOKEN, prefix: 'site_' }),
       }, // POST /api/revalidate
-      preview: {}, // GET /api/preview, /api/preview/exit
+      preview: {}, // GET and HEAD /api/preview, /api/preview/exit
       fallback: async (req) => {
         const alias = new URL(req.url).pathname.slice(1);
-        const { data, cacheTags } = await cachedQuery(client, PAGE, { alias }, {
-          cache: caches.default, ttlSeconds: 300, siteaccess: 'site', request: req, waitUntil: (p) => ctx.waitUntil(p),
+        const { data } = await cachedQuery(client, PAGE, { alias }, {
+          cache: caches.default,
+          siteaccess: 'site', // required: part of the key
+          request: req, // required: previews and sessions bypass the cache
+          prefix: 'site_', // the same prefix as the purge
+          ttlSeconds: 300,
+          waitUntil: (p) => ctx.waitUntil(p),
         });
-        return withCdnTags(new Response(render(data), { headers: { 'Content-Type': 'text/html' } }), cacheTags, 'cloudflare', { request: req });
+        return new Response(render(data), { headers: { 'Content-Type': 'text/html' } });
       },
     });
     return handler(request, ctx);
   },
 };
 ```
+
+What is cached where: a response that a Worker builds itself is **not** kept in Cloudflare's edge cache (the cache in
+front of the zone keeps what the origin answers, not what a Worker returns). The cached part here is the Cache API
+entry of each query, which `cloudflarePurgeTags` purges by tag. Tag headers on a page (`withCdnTags`) matter for
+pages that a CDN does keep: answers of a proxied origin, or a platform that caches function responses.
 
 ## Netlify edge functions and Deno Deploy
 
@@ -56,7 +66,7 @@ export const config = { path: '/api/revalidate' };
 // Deno Deploy
 import { cachedQuery } from 'npm:@exponentialcms/edge';
 const cache = await caches.open('exponential');
-Deno.serve((request) => /* cachedQuery(client, PAGE, vars, { cache, request }) ... */);
+Deno.serve((request) => /* cachedQuery(client, PAGE, vars, { cache, siteaccess: 'site', request }) ... */);
 ```
 
 On Vercel, export the handlers from a route of the edge runtime (`export const runtime = 'edge'`), e.g.
@@ -66,29 +76,35 @@ On Vercel, export the handlers from a route of the edge runtime (`export const r
 
 | Export | What it does |
 | --- | --- |
-| `exponentialWebhookFetch(options)` | `fetch(request)` handler of the webhook: raw body (1 MB, 413 beyond), signature, `invalidate(tags)` |
-| `cachedQuery(client, document, variables, { cache, ttlSeconds, cacheKeyUrl, siteaccess, request, waitUntil })` | an answer from the Cache API (HIT), or from the site and stored with its tags (MISS); previews and signed-in requests BYPASS |
-| `queryCacheKey(endpoint, document, variables, options)` | the GET Request used as cache key (SHA-256 of endpoint, siteaccess, document, sorted variables) |
+| `exponentialWebhookFetch(options)` | `fetch(request)` handler of the webhook: raw body (1 MB, 413 beyond), signature over the bytes, `invalidate(tags)`; 500 when `invalidate` fails (`onError`) |
+| `cachedQuery(client, document, variables, { cache, siteaccess, request, keyParts, prefix, ttlSeconds, cacheKeyUrl, bypass, waitUntil })` | an answer from the Cache API (HIT), or from the site and stored with its tags (MISS); previews, signed-in requests and `bypass` give BYPASS |
+| `queryCacheKey(endpoint, document, variables, { siteaccess, keyParts, cacheKeyUrl })` | the GET Request used as cache key |
 | `isPrivateRequest(request)` | true with a preview cookie, an Authorization header or a session cookie |
-| `cloudflarePurgeTags({ zoneId, apiToken, fetch, prefix })` | `invalidate` for Cloudflare: 30 tags per purge call, `success` checked |
-| `netlifyPurge(purgeCache, extra?)` | `invalidate` on `purgeCache({ tags })` of `@netlify/functions` |
-| `withCdnTags(response, tags, cdn, { request, prefix, fallbackMaxAge })` | a copy of the response with the tag header of the CDN |
+| `cloudflarePurgeTags({ zoneId, apiToken, fetch, prefix, batchSize, maxRetries, maxRetryDelayMs })` | `invalidate` for Cloudflare: 30 tags per call, `success` checked, 429 retried after Retry-After |
+| `netlifyPurge(purgeCache, { prefix, extra })` | `invalidate` on `purgeCache({ tags })` of `@netlify/functions` |
+| `withCdnTags(response, tags, cdn, { request, prefix, overflowCacheControl })` | a copy of the response tagged for the CDN (`applyCacheTags`), or made private (`makePrivate`) |
 | `createEdgeHandler({ client, webhook, preview, routes, fallback })` | a small router for the routes above and your own |
-| `readBodyLimited(request, limit)` | a body up to `limit` bytes, or null |
 
 ## Security notes
 
-- **Drafts and signed-in answers never reach a shared cache.** `cachedQuery` neither reads nor writes the cache for
-  a request with the preview cookie, an `Authorization` header or a session cookie (`eZSESSID...`), nor with
-  `bypass: true`; use an anonymous client for cached queries (the cache cannot see the client's credentials).
-  `withCdnTags` gives a preview `Cache-Control: private, no-store` and no tags.
-- **Cache keys** hash the endpoint, the siteaccess, the document and the variables (keys sorted), so two queries
-  never share an entry. Answers with GraphQL errors are not stored.
-- **Webhook bodies are read raw**, with a size limit, and the signature is checked before anything is purged.
+- **Drafts and signed-in answers never reach a shared cache.** `cachedQuery` requires `request` (or `null` without a
+  visitor) or `bypass`, so a forgotten request cannot cache a draft; it neither reads nor writes the cache for a
+  request with the preview cookie, an `Authorization` header or a session cookie (`eZSESSID...`). Use an anonymous
+  client for cached queries (the cache cannot see the client's credentials). `withCdnTags` makes such a request's
+  response private: `private, no-store`, no tag header, no CDN cache header, `Vary: Cookie`.
+- **Cache keys** hash the endpoint, the `siteaccess` (required: the client keeps it private), the `keyParts` (pass the
+  client's `acceptLanguage`, custom headers and the content language), the document and the variables (keys sorted).
+  Answers with GraphQL errors, and answers whose tags do not fit into one header (no purge could reach them), are not
+  stored.
+- **The prefix in one place**: with several sites in one zone, give the same `prefix` to `cachedQuery`,
+  `withCdnTags` and the purge function (`cloudflarePurgeTags`, `netlifyPurge`), and leave the receiver's `tagPrefix`
+  empty, or the purge names doubly prefixed tags.
+- **Webhook bodies are read raw**, with a size limit, and the signature is checked over the exact bytes.
 - **Cloudflare**: the zone id is validated (32 hexadecimal characters) before it goes into the API address; the token
   is sent only in the Authorization header and never appears in an error message. Use a token with the Cache Purge
   permission of one zone only.
-- **Tags are never cut**: when the tags of a page do not fit into one header, the page gets a short max-age instead.
+- **Tags are never cut**: tags that do not fit into one header give `no-store` (opt in to a short public max-age with
+  `overflowCacheControl`).
 
 See [docs/guide.md](docs/guide.md) for the longer how-to.
 

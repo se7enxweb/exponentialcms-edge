@@ -7,3 +7,12 @@
   tags, keyed by endpoint, siteaccess, document and variables; previews and signed-in requests are never cached.
 - Added: `cloudflarePurgeTags()` (30 tags per call, success checked, zone id validated) and `netlifyPurge()`.
 - Added: `withCdnTags()` and `createEdgeHandler()`.
+- Updated: built on the shared helpers of the client: the receiver verifies over the exact bytes
+  (`maxBodyBytes`), `withCdnTags` follows `applyCacheTags`/`makePrivate` (private requests include Authorization and
+  session cookies; tags that do not fit give `no-store`, `overflowCacheControl` opts in to public caching).
+- Updated: `cachedQuery` requires `siteaccess` and `request` (or `bypass`), takes `keyParts` (language, custom headers)
+  and `prefix` for the stored tags, and does not store answers no purge could reach; `readBodyLimited` comes from the
+  client.
+- Updated: `cloudflarePurgeTags` retries 429 after Retry-After (bounded); `netlifyPurge(purgeCache, { prefix, extra })`;
+  the router answers HEAD on the preview routes and 405 with Allow; `exponentialWebhookFetch` answers 500 when
+  `invalidate` fails (`onError`).
