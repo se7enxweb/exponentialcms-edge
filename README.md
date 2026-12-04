@@ -1,6 +1,6 @@
 # @exponentialcms/edge
 
-[![CI](https://github.com/se7enxweb/exponentialcms-edge/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-edge/actions/workflows/ci.yml) [![License: GPL-2.0-or-later OR LGPL-2.1-or-later OR MIT](https://img.shields.io/badge/license-GPL--2.0--or--later%20OR%20LGPL--2.1--or--later%20OR%20MIT-blue)](LICENSE)
+[![CI](https://github.com/se7enxweb/exponentialcms-edge/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-edge/actions/workflows/ci.yml) [![License: GPL-2.0-or-later OR LGPL-2.1-or-later OR MIT](https://img.shields.io/badge/license-GPL--2.0--or--later%20OR%20LGPL--2.1--or--later%20OR%20MIT-blue)](LICENSE) ![npm: not published yet](https://img.shields.io/badge/npm-not%20published%20yet-lightgrey)
 
 [Exponential](https://github.com/se7enxweb/exponential) on edge runtimes: **Cloudflare Workers**, **Vercel** and
 **Netlify** edge functions and **Deno Deploy**, all on Web `Request` and `Response`. Query answers cached in the Cache
@@ -9,6 +9,8 @@ headers for pages, and a small router. TypeScript, ESM and CommonJS, no runtime 
 (`@exponentialcms/client` is a peer).
 
 > Status: 1.0.0, not published to npm yet. Install from GitHub until then (see [installation](docs/installation.md)).
+
+> New here? The [5-minute Hello World](https://github.com/se7enxweb/create-exponentialcms/blob/main/docs/getting-started.md) runs Exponential 6 in a container and puts a typed query on a page.
 
 ## 30-second quick start
 
