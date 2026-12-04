@@ -5,6 +5,22 @@
 import { applyCacheTags, makePrivate, type CdnName } from '@exponentialcms/client';
 import { isPrivateRequest } from './cache.js';
 
+/**
+ * The options of {@link withCdnTags}.
+ *
+ * @example
+ * ```ts
+ * import type { CdnTagOptions } from '@exponentialcms/edge';
+ *
+ * const options: CdnTagOptions = {
+ *   request,
+ *   prefix: 'site_',
+ *   previewCookie: 'exp_preview',
+ *   sessionCookie: /^eZSESSID/i,
+ *   overflowCacheControl: 'public, max-age=60',
+ * };
+ * ```
+ */
 export interface CdnTagOptions {
   /**
    * The visitor's request: with the preview cookie, an Authorization header or a session cookie, the response is made
@@ -25,13 +41,27 @@ export interface CdnTagOptions {
 }
 
 /**
- * A copy of the response with the purge tags of the page in the header of your CDN (Cache-Tag, Surrogate-Key,
- * Netlify-Cache-Tag, Edge-Cache-Tag), joined with tags it carries already (applyCacheTags of the client). A private
- * request (preview cookie, Authorization, session cookie) makes the copy private: private, no-store, no tag or CDN
- * cache header, Vary: Cookie. A private response, one that sets a cookie and a non-2xx response get no tags; tags
- * that do not fit into one header give no-store (or `overflowCacheControl`).
+ * A copy of a response with the purge tags of the page in your CDN's tag header (`Cache-Tag`, `Surrogate-Key`,
+ * `Netlify-Cache-Tag`, `Edge-Cache-Tag`, `X-Exponential-Cache-Tags`), joined with tags it already carries. A private
+ * request (preview cookie, `Authorization`, session cookie) makes the copy private instead: `private, no-store`, no tag
+ * or CDN cache header, `Vary: Cookie`. A private response, one that sets a cookie, and a non-2xx response get no tags;
+ * tags that do not fit one header give `no-store` (or `overflowCacheControl`).
  *
- *   return withCdnTags(new Response(html, { headers: { 'Content-Type': 'text/html' } }), result.cacheTags, 'cloudflare', { request });
+ * @param response - The page; it is not changed.
+ * @param tags - The cache tags of every query of the page.
+ * @param cdn - Default `cloudflare`.
+ * @param options - See {@link CdnTagOptions}.
+ *
+ * @example
+ * ```ts
+ * import { cachedQuery, withCdnTags } from '@exponentialcms/edge';
+ *
+ * export async function page(incoming: Request): Promise<Response> {
+ *   const { data, cacheTags } = await cachedQuery(client, '{ siteaccess { name } }', undefined, { cache: edgeCache, siteaccess: 'site', request: incoming });
+ *   const html = new Response(render(data), { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, s-maxage=300' } });
+ *   return withCdnTags(html, cacheTags, 'cloudflare', { request: incoming });
+ * }
+ * ```
  */
 export function withCdnTags(response: Response, tags: Iterable<string>, cdn: CdnName = 'cloudflare', options: CdnTagOptions = {}): Response {
   const copy = new Response(response.body, response);

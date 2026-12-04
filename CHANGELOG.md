@@ -2,6 +2,11 @@
 
 ## 1.0.0 (not released yet)
 
+- Updated: documentation: a guide per topic (getting started, installation, configuration with every option and the
+  platform bindings, authentication, errors and retries, caching, platforms, SSR/SSG/edge, webhooks, router,
+  languages, testing, security, performance, troubleshooting, FAQ, upgrading, maintainers, glossary), an API reference
+  generated from TSDoc with an example for every export, and 12 runnable examples against a mock CMS and platform
+  stand-ins; CI type-checks every code block of the documentation and runs the examples.
 - Added: `exponentialWebhookFetch()`, the webhook end point as a fetch handler (raw body with a 1 MB limit).
 - Added: `cachedQuery()`, `queryCacheKey()` and `isPrivateRequest()`: query answers in the Cache API with their purge
   tags, keyed by endpoint, siteaccess, document and variables; previews and signed-in requests are never cached.

@@ -7,13 +7,51 @@
 
 import { CACHE_TAG_HEADER, PREVIEW_COOKIE, cdnCacheTagHeaders, parseCacheTags, readCookie, type ExponentialClient, type TypedDocument } from '@exponentialcms/client';
 
-/** What cachedQuery() needs of a cache (a Cache of the Cache API fits). */
+/**
+ * What {@link cachedQuery} needs of a cache: `match` and `put` by a GET Request (and optionally `delete`). A
+ * `Cache` of the Cache API fits: `caches.default` on Cloudflare, `await caches.open(name)` on Deno Deploy.
+ *
+ * @example
+ * ```ts
+ * import type { CacheLike } from '@exponentialcms/edge';
+ *
+ * // a cache in memory, for tests
+ * const entries = new Map<string, Response>();
+ * const memory: CacheLike = {
+ *   match: async (key) => entries.get(key.url)?.clone(),
+ *   put: async (key, response) => {
+ *     entries.set(key.url, response.clone());
+ *   },
+ *   delete: async (key) => entries.delete(key.url),
+ * };
+ * ```
+ */
 export interface CacheLike {
   match(request: Request): Promise<Response | undefined>;
   put(request: Request, response: Response): Promise<void>;
   delete?(request: Request): Promise<boolean>;
 }
 
+/**
+ * The options of {@link cachedQuery}. `cache` and `siteaccess` are required, and `request` (or `null`) unless
+ * `bypass` is given.
+ *
+ * @example
+ * ```ts
+ * import type { CachedQueryOptions } from '@exponentialcms/edge';
+ *
+ * const options: CachedQueryOptions = {
+ *   cache: edgeCache,
+ *   siteaccess: 'site',
+ *   request,
+ *   keyParts: { language: 'eng-US' },
+ *   ttlSeconds: 300,
+ *   prefix: 'site_',
+ *   cacheKeyUrl: 'https://www.example.com/_exp-cache/',
+ *   waitUntil: (promise) => ctx.waitUntil(promise),
+ * };
+ * ```
+ */
 export interface CachedQueryOptions {
   /** The cache: caches.default (Cloudflare), await caches.open('exponential') (Deno, browsers' service workers). */
   cache: CacheLike;
@@ -52,6 +90,22 @@ export interface CachedQueryOptions {
   waitUntil?: (promise: Promise<unknown>) => void;
 }
 
+/**
+ * The result of {@link cachedQuery}: the data, the purge tags of the answer (without prefix), and where it came
+ * from: `HIT` (the cache), `MISS` (the site, now stored) or `BYPASS` (the site, not stored).
+ *
+ * @example
+ * ```ts
+ * import { cachedQuery, type CachedQueryResult } from '@exponentialcms/edge';
+ *
+ * const result: CachedQueryResult<{ siteaccess: { name: string } }> = await cachedQuery(client, '{ siteaccess { name } }', undefined, {
+ *   cache: edgeCache,
+ *   siteaccess: 'site',
+ *   request,
+ * });
+ * console.log(result.cache, result.cacheTags, result.data.siteaccess.name);
+ * ```
+ */
 export interface CachedQueryResult<TData> {
   data: TData;
   /** The purge tags of the answer as the API named them, without prefix (from the API, or stored with the copy). */
@@ -81,10 +135,26 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 /**
- * The cache key of a query: the base address plus the SHA-256 of endpoint, siteaccess, key parts (names lower-cased),
- * document and variables (keys sorted).
+ * The cache key of a query: a GET Request to `cacheKeyUrl` (default `https://exponential-cache.invalid/q/`) plus
+ * the SHA-256 of the end point, the siteaccess, the key parts (names lower-cased), the document and the variables
+ * (keys sorted at every depth). Two calls that differ only in the order of variables share a key.
  *
- *   const key = await queryCacheKey('https://cms.example.com/api/graphql', DOCUMENT, { id: 2 }, { siteaccess: 'site' });
+ * @param endpoint - The client's `endpoint`.
+ * @param document - The query text.
+ * @param variables - The variables (undefined is the same as `{}`).
+ * @param options - `siteaccess` (required; `''` for the site's own), `keyParts`, `cacheKeyUrl`.
+ * @throws TypeError when `siteaccess` is not a string or `cacheKeyUrl` is not an http(s) address.
+ *
+ * @example
+ * ```ts
+ * import { queryCacheKey } from '@exponentialcms/edge';
+ *
+ * const key = await queryCacheKey(client.endpoint, 'query ($id: Int) { node(id: $id) { name } }', { id: 2 }, {
+ *   siteaccess: 'site',
+ *   keyParts: { language: 'eng-US' },
+ * });
+ * await edgeCache.delete?.(key); // drop that one entry
+ * ```
  */
 export async function queryCacheKey(
   endpoint: string,
@@ -105,7 +175,23 @@ export async function queryCacheKey(
   return new Request(new URL(hash, url.href.endsWith('/') ? url.href : `${url.href}/`).href, { method: 'GET' });
 }
 
-/** True when the request is a preview or signed in (preview cookie, Authorization header, session cookie). */
+/**
+ * Whether a request is a preview or signed in: an `Authorization` header, the preview cookie (default
+ * `exp_preview`), or a session cookie (a name matching `sessionCookie`, default `/^eZSESSID/i`). `null` and
+ * `undefined` are not private.
+ *
+ * @param request - The visitor's request.
+ * @param options - `previewCookie`, `sessionCookie`.
+ *
+ * @example
+ * ```ts
+ * import { isPrivateRequest } from '@exponentialcms/edge';
+ *
+ * if (isPrivateRequest(request, { previewCookie: '__Host-exp_preview' })) {
+ *   // render without any cache, and send the page private
+ * }
+ * ```
+ */
 export function isPrivateRequest(request: Request | null | undefined, options: { sessionCookie?: RegExp; previewCookie?: string } = {}): boolean {
   if (!request) return false;
   if (request.headers.has('Authorization')) return true;
@@ -120,16 +206,29 @@ export function isPrivateRequest(request: Request | null | undefined, options: {
 }
 
 /**
- * Runs a query through the Cache API: a stored answer younger than ttlSeconds is returned as it is (HIT), otherwise
- * the client asks the site and the answer is stored with its purge tags (MISS). A request that is a preview or signed
- * in, or `bypass: true`, always goes to the site and stores nothing (BYPASS). Answers with errors are never stored.
- * `siteaccess` is required, and `request` (or `bypass`) too. Use an anonymous client: the cache cannot see the
- * client's credentials.
+ * Runs a query through the Cache API. A stored answer younger than `ttlSeconds` is returned as it is (`HIT`);
+ * otherwise the client asks the site and the answer is stored with its purge tags (`MISS`). A private request (preview
+ * cookie, `Authorization`, session cookie) or `bypass: true` always goes to the site and stores nothing (`BYPASS`).
+ * Answers with GraphQL errors, and answers whose tags do not fit one header, are never stored. Use an anonymous
+ * client: the cache cannot see the client's credentials.
  *
- *   const { data, cacheTags } = await cachedQuery(client, PAGE, { alias }, {
- *     cache: caches.default, siteaccess: 'site', keyParts: { language: 'en' }, request,
- *     ttlSeconds: 300, waitUntil: (p) => ctx.waitUntil(p),
- *   });
+ * @param client - A client (`execute` and `endpoint` are used).
+ * @param document - The query.
+ * @param variables - Its variables.
+ * @param options - See {@link CachedQueryOptions}.
+ * @throws TypeError without `request` and `bypass`, for `ttlSeconds` below 1, or an invalid `prefix`.
+ *
+ * @example
+ * ```ts
+ * import { cachedQuery } from '@exponentialcms/edge';
+ *
+ * const { data, cacheTags, cache } = await cachedQuery<{ node: { name: string } | null }>(
+ *   client,
+ *   'query Page($alias: String!) { node(urlAlias: $alias) { name } }',
+ *   { alias: 'about' },
+ *   { cache: edgeCache, siteaccess: 'site', request, ttlSeconds: 300, waitUntil: (p) => ctx.waitUntil(p) },
+ * );
+ * ```
  */
 export async function cachedQuery<TData = unknown, TVariables extends Record<string, unknown> = Record<string, unknown>>(
   client: Pick<ExponentialClient, 'execute' | 'endpoint'>,

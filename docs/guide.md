@@ -1,5 +1,19 @@
 # Guide: Exponential on the edge
 
+**What this is.** The compact how-to of every feature on one page. **When to use it.** A refresher; the topic pages
+([caching.md](caching.md), [webhooks.md](webhooks.md), [platforms.md](platforms.md), [router.md](router.md)) go
+deeper.
+
+Quick example:
+
+```ts
+import { withCdnTags } from '@exponentialcms/edge';
+
+declare const html: string;
+declare const cacheTags: string[];
+export const tagged = withCdnTags(new Response(html, { headers: { 'Content-Type': 'text/html' } }), cacheTags, 'cloudflare', { request });
+```
+
 ## Setup
 
 Edge functions get their settings from the platform's environment (`env` of a Worker, `Netlify.env`,
@@ -16,8 +30,12 @@ public. Every runtime here has `fetch`, `crypto.subtle` and Web streams; Cloudfl
 ## Cached queries
 
 ```ts
+import { cachedQuery } from '@exponentialcms/edge';
+
+const PAGE = 'query Page($alias: String!) { node(urlAlias: $alias) { name } }';
+const alias = 'about';
 const { data, cacheTags, cache } = await cachedQuery(client, PAGE, { alias }, {
-  cache: caches.default,           // Cloudflare; Deno: await caches.open('exponential')
+  cache: edgeCache,                // Cloudflare: caches.default; Deno: await caches.open('exponential')
   siteaccess: 'site',              // required: the client's siteaccess ('' for the site's own)
   request,                         // required: the visitor's request (null without a visitor), or bypass
   keyParts: { language: 'en' },    // the client's acceptLanguage, custom headers, the content language
@@ -53,6 +71,8 @@ In the admin of Exponential, add a webhook end point with `Payload=event` that p
 `https://www.example.com/api/revalidate`, and keep its signing secret in the environment.
 
 ```ts
+import { cloudflarePurgeTags, exponentialWebhookFetch } from '@exponentialcms/edge';
+
 const webhook = exponentialWebhookFetch({
   secret: env.EXPONENTIAL_WEBHOOK_SECRET,
   invalidate: cloudflarePurgeTags({ zoneId: env.CF_ZONE_ID, apiToken: env.CF_API_TOKEN }),
@@ -86,9 +106,12 @@ and origin answers that carry `Cache-Tag`. A response that a Worker builds itsel
 ### Netlify
 
 ```ts
-import { purgeCache } from '@netlify/functions';
-invalidate: netlifyPurge(purgeCache)                                       // inside Netlify
-invalidate: netlifyPurge(purgeCache, { prefix: 'site_', extra: { siteID, token } }) // elsewhere
+import { netlifyPurge } from '@exponentialcms/edge';
+
+// purgeCache comes from: import { purgeCache } from '@netlify/functions';
+declare const netlifyToken: string; // a Netlify personal access token, from your secrets
+const inside = netlifyPurge(purgeCache);                                                         // inside Netlify
+const elsewhere = netlifyPurge(purgeCache, { prefix: 'site_', extra: { siteID: 'my-site-id', token: netlifyToken } }); // elsewhere
 ```
 
 Pages are tagged for Netlify with `withCdnTags(response, tags, 'netlify')` (`Netlify-Cache-Tag`).
@@ -96,7 +119,11 @@ Pages are tagged for Netlify with `withCdnTags(response, tags, 'netlify')` (`Net
 ## Tagging pages
 
 ```ts
-return withCdnTags(new Response(html, { headers: { 'Content-Type': 'text/html' } }), cacheTags, 'cloudflare', { request });
+import { withCdnTags } from '@exponentialcms/edge';
+
+declare const html: string;
+declare const cacheTags: string[];
+export const page = withCdnTags(new Response(html, { headers: { 'Content-Type': 'text/html' } }), cacheTags, 'cloudflare', { request });
 ```
 
 `withCdnTags` follows `applyCacheTags` and `makePrivate` of the client:

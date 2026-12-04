@@ -5,13 +5,52 @@
 import { createPreviewExitHandler, createPreviewHandler, type ExponentialClient, type PreviewHandlerOptions } from '@exponentialcms/client';
 import { exponentialWebhookFetch, type WebhookFetchOptions } from './webhook.js';
 
-/** The execution context of a Cloudflare Worker (or any object with waitUntil). */
+/**
+ * The execution context of a Cloudflare Worker (`ctx`), or any object with `waitUntil`: work that may finish after
+ * the response.
+ *
+ * @example
+ * ```ts
+ * import type { ExecutionContextLike } from '@exponentialcms/edge';
+ *
+ * function later(context: ExecutionContextLike | undefined, work: Promise<unknown>): void {
+ *   if (context) context.waitUntil(work);
+ * }
+ * ```
+ */
 export interface ExecutionContextLike {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+/**
+ * A route of {@link createEdgeHandler}: a Web Request (and the execution context, when the platform gives one) in,
+ * a Response out.
+ *
+ * @example
+ * ```ts
+ * import type { EdgeRouteHandler } from '@exponentialcms/edge';
+ *
+ * const health: EdgeRouteHandler = () => new Response('ok', { headers: { 'Cache-Control': 'no-store' } });
+ * ```
+ */
 export type EdgeRouteHandler = (request: Request, context?: ExecutionContextLike) => Response | Promise<Response>;
 
+/**
+ * The options of {@link createEdgeHandler}.
+ *
+ * @example
+ * ```ts
+ * import { cloudflarePurgeTags, type EdgeHandlerOptions } from '@exponentialcms/edge';
+ *
+ * const options: EdgeHandlerOptions = {
+ *   client,
+ *   webhook: { secret: env.EXPONENTIAL_WEBHOOK_SECRET, invalidate: cloudflarePurgeTags({ zoneId: env.CF_ZONE_ID, apiToken: env.CF_API_TOKEN }) },
+ *   preview: { maxAgeSeconds: 600 },
+ *   routes: { 'GET /health': () => new Response('ok') },
+ *   fallback: (incoming) => fetch(incoming),
+ * };
+ * ```
+ */
 export interface EdgeHandlerOptions {
   /** Your routes: "GET /path", "POST /path" or "/path" (any method), matched on the exact path. */
   routes?: Record<string, EdgeRouteHandler>;
@@ -26,16 +65,27 @@ export interface EdgeHandlerOptions {
 }
 
 /**
- * A fetch(request, ctx) handler with the webhook route, the preview routes and your own routes.
+ * A `fetch(request, ctx)` handler with the webhook route (`POST /api/revalidate`), the preview routes (`GET` and
+ * `HEAD /api/preview`, `/api/preview/exit`; need `client`), and your own routes (`"GET /path"`, `"POST /path"`, or
+ * `"/path"` for any method). Paths match exactly. A known path with another method answers 405 with `Allow`;
+ * everything else goes to `fallback` (default 404).
  *
- *   export default {
- *     fetch: createEdgeHandler({
- *       client,
- *       webhook: { secret: SECRET, invalidate: cloudflarePurgeTags({ zoneId, apiToken }) },
- *       preview: {},
- *       fallback: (request) => fetch(request), // the origin
- *     }),
- *   };
+ * @param options - See {@link EdgeHandlerOptions}.
+ * @throws TypeError for a route key that is not `"METHOD /path"` or `"/path"`, or preview routes without a client.
+ *
+ * @example
+ * ```ts
+ * import { cloudflarePurgeTags, createEdgeHandler } from '@exponentialcms/edge';
+ *
+ * export default {
+ *   fetch: createEdgeHandler({
+ *     client,
+ *     webhook: { secret: env.EXPONENTIAL_WEBHOOK_SECRET, invalidate: cloudflarePurgeTags({ zoneId: env.CF_ZONE_ID, apiToken: env.CF_API_TOKEN }) },
+ *     preview: {},
+ *     fallback: (incoming) => fetch(incoming), // the origin
+ *   }),
+ * };
+ * ```
  */
 export function createEdgeHandler(options: EdgeHandlerOptions): (request: Request, context?: ExecutionContextLike) => Promise<Response> {
   const exact = new Map<string, EdgeRouteHandler>();
