@@ -12,3 +12,12 @@ permissions:
 jobs:
   check:
     uses: se7enxweb/exponentialcms-ci/.github/workflows/package-ci.yml@main
+    with:
+      gates-blocking: true
+
+  runtimes:
+    uses: se7enxweb/exponentialcms-ci/.github/workflows/runtimes.yml@main
+    with:
+      # Deno resolves the client peer from package.json, whose development pin is a GitHub source until the
+      # client is on npm; Deno joins once the pins are registry versions
+      runtimes: '["node", "bun", "workerd"]'
