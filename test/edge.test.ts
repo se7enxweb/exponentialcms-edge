@@ -278,7 +278,7 @@ test('exponentialWebhookFetch: signature, limit, method, invalidate errors', asy
   const dropped: string[] = [];
   const handle = exponentialWebhookFetch({ secret: 's', invalidate: (tags) => void dropped.push(...tags), limitBytes: 1000 });
   assert.equal((await handle(await signedRequest({ id: '1', time: 't', event: 'publish', objectId: 4 }))).status, 204);
-  assert.deepEqual(dropped, ['c4']);
+  assert.deepEqual(dropped, ['c4', 'dq'], 'a publish also purges the search answers (dq)');
   assert.equal((await handle(await signedRequest({ id: '1', time: 't', event: 'publish', objectId: 4 }, 'other'))).status, 401);
   const get = await handle(new Request('https://x/'));
   assert.equal(get.status, 405);

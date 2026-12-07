@@ -36,7 +36,7 @@ assert.equal(DEFAULT_BODY_LIMIT, 1_048_576);
 
 const ok = await handler(await delivery('d1'));
 assert.equal(ok.status, 204);
-assert.deepEqual(purged[0], ['c312', 'l868', 'pl556', 'l556']);
+assert.deepEqual(purged[0], ['c312', 'l868', 'pl556', 'l556', 'p556', 'dq']);
 
 assert.equal((await handler(await delivery('d1'))).status, 200, 'a repeated delivery');
 

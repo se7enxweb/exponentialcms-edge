@@ -61,7 +61,7 @@ const hook = await worker.fetch(
   fakeContext(),
 );
 assert.equal(hook.status, 204);
-assert.deepEqual(cloudflare.calls[0]?.tags, ['c58', 'l60', 'pl2', 'l2']);
+assert.deepEqual(cloudflare.calls[0]?.tags, ['c58', 'l60', 'pl2', 'l2', 'p2', 'dq']);
 
 const third = await visit();
 show(await third.text(), third.headers.get('X-Cache'));

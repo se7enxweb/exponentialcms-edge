@@ -29,4 +29,4 @@ const body = JSON.stringify({ data: { contentEvent: { id: 'e', event: 'update', 
 const ts = String(Math.floor(Date.now() / 1000));
 const hook = await revalidate(new Request('https://www.example.com/api/revalidate', { method: 'POST', body, headers: { 'X-Exponential-Timestamp': ts, 'X-Exponential-Signature': await signWebhook('whsec', ts, body) } }));
 assert.equal(hook.status, 204);
-assert.deepEqual(netlify.calls[0], { tags: ['c58', 'l60'] });
+assert.deepEqual(netlify.calls[0], { tags: ['c58', 'l60', 'dq'] });

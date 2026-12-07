@@ -75,7 +75,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#256ce389e90450424caa13b1e97e18ad2d838932",
+    "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#33e7880b78b978366a4197ec7fde26252299e6f7",
     "@types/node": "20.19.43",
     "eslint": "10.16.0",
     "typescript": "5.9.3",
