@@ -62,6 +62,12 @@ On a shared host run builds niced and one at a time.
 `.github/workflows/ci.yml`, job `check` on Node 20, 22, 24 for every push to `main`, every pull request, and on
 demand: install, lint, typecheck, test, build, CommonJS check, docs check, examples, `npm pack --dry-run`.
 
+Job `runtimes` (the shared `runtimes.yml`) runs `test/runtime/cases.mjs` in Node.js, Bun and workerd against an
+echo server: cached queries, the webhook handler, the Cloudflare purge and the router with each runtime's own
+`fetch`, `Request`, `Response`, streams, Web Crypto and Cache API. A case uses only the built package, its client peer
+and Web APIs. Deno is left out until the client peer's development pin is a registry version: Deno resolves a
+bare import through package.json and does not accept a `github:` source there.
+
 ## Documentation rules
 
 - Every export has a TSDoc summary and an `@example` with a ` ```ts ` block (enforced).
