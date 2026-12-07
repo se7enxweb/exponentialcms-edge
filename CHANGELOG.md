@@ -5,6 +5,17 @@
 The first release on npm. The GitHub tag v1.0.0 marks an earlier state of this work and was never published
 to npm; everything since the start of the package is listed here.
 
+- Added: runtime cases (test/runtime/cases.mjs) run in CI in Node.js, Bun and workerd (Cloudflare Workers, through
+  Miniflare) against a real HTTP server: cached queries (an in-memory cache, and workerd's own Cache API), the webhook handler with signed `Request`s and streamed bodies, the Cloudflare purge with
+  batches and a real 429, and the router with page tags. The README's runtime table says so.
+- Updated: the README follows the shared structure (install, quick start, API reference, configuration, errors,
+  runtime compatibility, security, related packages, documentation, contributing) and names what Exponential needs:
+  6.0.15 or later (main), with the GraphQL API and webhooks switched on.
+- Updated: the development pin of `@exponentialcms/client` follows its main branch, which calls `fetch` as a plain
+  function (workerd refused it as a method of the client). That client also purges the search answers (`dq`) for
+  every event that changes content, so the webhook's tags of a publish or update now end in `dq`; the tests and
+  examples expect it.
+- Updated: CI fails on a failing release gate (gates-blocking), now that the package passes every gate.
 - Updated: The license expression is `MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later`, in that order everywhere.
   LICENSING.md explains the choice, the texts are in the root (LICENSE-*) and in LICENSES/ with REUSE.toml, so
   GitHub and npm both detect the licenses.
