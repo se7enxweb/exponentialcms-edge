@@ -1,6 +1,6 @@
 {
   "name": "@exponentialcms/edge",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Edge runtime integration for the Exponential CMS (Cloudflare Workers, Vercel and Netlify edge functions, Deno Deploy): the webhook fetch handler, query answers cached in the Cache API by purge tag, and tag purges for Cloudflare and Netlify.",
   "keywords": [
     "exponential",
