@@ -12,9 +12,6 @@ runtime dependencies (`@exponentialcms/client` is a peer).
 
 ## Install
 
-> Not on npm yet: until the first release, install both packages from GitHub:
-> `npm i github:se7enxweb/exponentialcms-client github:se7enxweb/exponentialcms-edge` (see [installation](docs/installation.md)).
-
 ```bash
 npm i @exponentialcms/edge @exponentialcms/client
 ```
